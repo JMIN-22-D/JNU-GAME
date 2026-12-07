@@ -137,6 +137,12 @@
         } catch (e) {}
         var attr = document.getElementById("campus-attr");
         if (attr) attr.innerHTML = mapAttribution();
+        // 새 키로 다시 확인하도록 바탕 선택과 받아 둔 타일을 비웁니다
+        bgKind = null;
+        Object.keys(tiles).forEach(function (k) { tiles[k].remove(); });
+        tiles = {};
+        if (elRoot) elRoot.classList.remove("kmap");
+        if (open && mode === "map") startMap();
         return { ok: true };
     };
     window.getMapKeyInfo = function () {
@@ -245,7 +251,20 @@
     var camX = 0, camY = 0, minX, maxX, minY, maxY;
     var tiles = {}, facing = 1, tileFailures = 0, warnedOffline = false;
 
-    var elRoot, elRvBox, elLayer, elChar, elCoord, elDist, elWarn, elModeBtn, elHint;
+    var elRoot, elRvBox, elLayer, elChar, elCoord, elDist, elWarn, elModeBtn, elHint, elKmap;
+
+    // 지도 바탕을 무엇으로 깔지. 처음 지도 모드에 들어갈 때 한 번 정합니다.
+    //   null     아직 안 정함
+    //   "check"  MapTiler 키를 확인하는 중
+    //   "tiles"  MapTiler 타일 (키가 통할 때)
+    //   "kakao"  카카오 지도 (키가 거절될 때)
+    //   "none"   둘 다 안 됨
+    //
+    // 키가 거절되면 MapTiler 는 "Invalid key" 라고 그린 그림을 타일마다
+    // 돌려줘서, 학생 화면이 그 글자로 가득 찼습니다 (2026-12 분석 보고서).
+    // 카카오 지도는 로드뷰와 같은 키를 쓰고 배포 주소가 등록돼 있어서,
+    // 키 확인에 실패하면 카카오 지도로 대신합니다.
+    var bgKind = null, kmap = null;
 
     // =================================================================
     // 진입 / 종료
@@ -299,25 +318,39 @@
         rewardWalk(walkedM);
     }
 
-    function onResize() { if (mode === "map") renderMap(); }
+    function onResize() {
+        if (mode !== "map") return;
+        if (kmap) kmap.relayout();
+        renderMap();
+    }
 
     // =================================================================
     // 로드뷰
     // =================================================================
+    var kakaoWaiters = null;
     function loadKakaoSdk(cb) {
         if (window.kakao && window.kakao.maps && window.kakao.maps.Roadview) { cb(true); return; }
+        // 로드뷰가 받는 중에 지도로 넘어오면 같이 기다립니다.
+        // 예전처럼 cb(false) 를 바로 주면 멀쩡한 SDK 를 실패로 칩니다.
+        if (kakaoWaiters) { kakaoWaiters.push(cb); return; }
         if (kakaoTried) { cb(false); return; }
         kakaoTried = true;
+        kakaoWaiters = [cb];
+        function done(ok) {
+            var w = kakaoWaiters || [];
+            kakaoWaiters = null;
+            w.forEach(function (f) { f(ok); });
+        }
 
         var s = document.createElement("script");
         // autoload=false 로 받아서 kakao.maps.load() 로 직접 초기화합니다
         s.src = "https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=" +
                 encodeURIComponent(CAMPUS.kakaoAppKey);
         s.onload = function () {
-            try { window.kakao.maps.load(function () { cb(true); }); }
-            catch (e) { cb(false); }
+            try { window.kakao.maps.load(function () { done(true); }); }
+            catch (e) { done(false); }
         };
-        s.onerror = function () { cb(false); };
+        s.onerror = function () { done(false); };
         document.head.appendChild(s);
     }
 
@@ -552,8 +585,64 @@
 
         tileFailures = 0;
         warnedOffline = false;
+        if (bgKind === "none") bgKind = null;   // 인터넷이 돌아왔을 수 있으니 다시 확인
+        chooseBackground();
+        showBgState();
+        // 로드뷰에 가려 있던 동안 크기가 바뀌었을 수 있습니다
+        if (kmap) kmap.relayout();
         drawCharacter();
         renderMap();
+    }
+
+    function chooseBackground() {
+        if (bgKind) return;
+        bgKind = "check";
+        window.testMapKey(mapProvider, mapKey).then(function (r) {
+            if (r && r.ok) { bgKind = "tiles"; afterBackground(); return; }
+            if (!CAMPUS.kakaoAppKey) { bgKind = "none"; afterBackground(); return; }
+            loadKakaoSdk(function (ok) {
+                bgKind = (ok && window.kakao.maps.Map) ? "kakao" : "none";
+                afterBackground();
+            });
+        });
+    }
+
+    function afterBackground() {
+        if (!open || mode !== "map") return;
+        showBgState();
+        renderMap();
+    }
+
+    function showBgState() {
+        if (bgKind === "check") note("지도를 불러오는 중…");
+        else if (bgKind === "none") note("지도를 불러오지 못했어요.\n인터넷 연결을 확인해주세요.");
+        else clearNote();
+    }
+
+    // 카카오 지도는 끌거나 확대하지 못하게 바탕으로만 씁니다.
+    // 레벨 3 이 1px ≈ 1m 라서 타일 지도의 줌 17 과 걷는 속도가 같습니다.
+    function centerKakaoMap() {
+        var c = new kakao.maps.LatLng(yToLat(camY, CAMPUS.zoom), xToLon(camX, CAMPUS.zoom));
+        if (!kmap) {
+            elRoot.classList.add("kmap");
+            try {
+                kmap = new kakao.maps.Map(elKmap, {
+                    center: c, level: 3,
+                    draggable: false, scrollwheel: false,
+                    disableDoubleClick: true, disableDoubleClickZoom: true,
+                    keyboardShortcuts: false
+                });
+                kmap.setZoomable(false);
+            } catch (e) {
+                kmap = null;
+                bgKind = "none";
+                elRoot.classList.remove("kmap");
+                showBgState();
+                return;
+            }
+        }
+        elRoot.classList.add("kmap");
+        kmap.setCenter(c);
     }
 
     function stepMap(dt) {
@@ -577,8 +666,15 @@
 
     function renderMap() {
         if (!open || mode !== "map") return;
-        var vw = elRoot.clientWidth, vh = elRoot.clientHeight;
         var z = CAMPUS.zoom;
+        // 타일을 쓸 수 있다고 확인되기 전에는 한 장도 받지 않습니다.
+        // 받아 버리면 "Invalid key" 그림이 먼저 깔립니다.
+        if (bgKind !== "tiles") {
+            if (bgKind === "kakao") centerKakaoMap();
+            updateHud(yToLat(camY, z), xToLon(camX, z));
+            return;
+        }
+        var vw = elRoot.clientWidth, vh = elRoot.clientHeight;
         var originX = camX - vw / 2, originY = camY - vh / 2;
         var x0 = Math.floor(originX / TILE), x1 = Math.floor((originX + vw) / TILE);
         var y0 = Math.floor(originY / TILE), y1 = Math.floor((originY + vh) / TILE);
@@ -824,6 +920,8 @@
         elRoot.id = "campus-view";
         elRoot.innerHTML =
             '<div id="campus-rv"></div>' +
+            // MapTiler 키가 거절될 때 대신 까는 카카오 지도
+            '<div id="campus-kmap"></div>' +
             '<div id="campus-sun"></div>' +
             '<div id="campus-layer"></div>' +
             // 병아리와 그 위에 뜨는 말풍선.
@@ -854,6 +952,7 @@
 
         elRvBox  = elRoot.querySelector("#campus-rv");
         elLayer  = elRoot.querySelector("#campus-layer");
+        elKmap   = elRoot.querySelector("#campus-kmap");
         elChar   = elRoot.querySelector("#campus-char");
         elCoord  = elRoot.querySelector("#campus-coord");
         elDist   = elRoot.querySelector("#campus-dist");

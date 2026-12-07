@@ -107,7 +107,8 @@
         .splash-tap-hint {
             position: absolute;
             left: 50%;
-            bottom: 34px;
+            /* 그림 맨 아래 제주대 로고를 덮고 있었어요 (2026-12 점검). 로고 위로 올립니다 */
+            bottom: calc(9% + 24px + env(safe-area-inset-bottom, 0px));
             transform: translateX(-50%);
             color: white;
             font-size: 0.85rem;
@@ -1922,6 +1923,9 @@
         .event-toast.good { background: linear-gradient(135deg, #66bb6a, #43a047); }
         .event-toast.bad { background: linear-gradient(135deg, #ef5350, #e53935); }
         .event-toast.neutral { background: linear-gradient(135deg, var(--ocean-1), var(--ocean-2)); }
+        /* 홈 신호등 토스트는 아래 탭 바 바로 위에 (위쪽 안내 문구를 덮지 않게) */
+        .event-toast.at-bottom { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 88px); transform: translateX(-50%) translateY(8px); }
+        .event-toast.at-bottom.show { transform: translateX(-50%) translateY(0); }
 
         /* 날씨 배지 */
         .weather-badge {
@@ -2024,8 +2028,11 @@
         }
         .reset-btn:active { transform: translateY(3px); box-shadow: none; }
 
+        /* fixed 로 둡니다. absolute 일 때는 화면이 아니라 길쭉한 탭 전체를
+           기준으로 가운데를 잡아서, 폰에서 도감 아래쪽 닫기 버튼이 화면 밖으로
+           밀려났습니다 (2026-12 분석 보고서). 마음 날씨 창과 같은 방식입니다. */
         #collection-view, #mission-view {
-            position: absolute;
+            position: fixed;
             inset: 0;
             background: rgba(58, 44, 30, 0.5);
             backdrop-filter: blur(4px);
@@ -2812,6 +2819,24 @@
         #campus-view.rv #campus-attr { display: none; }
 
         #campus-layer { position: absolute; inset: 0; }
+        /* MapTiler 키가 거절될 때 까는 카카오 지도.
+           카카오도 상자에 position:relative 를 덮어쓰므로 크기를 따로 못 박습니다.
+           끌기·확대는 막고 바탕으로만 써서 방향키 조작과 겹치지 않게 합니다.
+           z-index:0 으로 묶어 두지 않으면 카카오 안쪽 층(z 1~2)이
+           병아리 위로 올라와 가운데 병아리가 사라집니다. */
+        #campus-kmap {
+            display: none;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+        #campus-view.kmap #campus-kmap { display: block; }
+        #campus-view.kmap #campus-layer,
+        #campus-view.kmap #campus-attr,
+        #campus-view.rv #campus-kmap { display: none; }
         .campus-tile {
             position: absolute;
             width: 256px;
@@ -3129,7 +3154,12 @@
             cursor: pointer;
             transition: border-color 0.15s ease, background 0.15s ease;
         }
-        #mood-check .mood-opt:hover { border-color: var(--tangerine); }
+        /* 앞 화면 단추를 누른 손가락·마우스가 그 자리에 남아 있으면 새 선택지에
+           주황 테두리가 그대로 떠서 '이미 고른 것' 처럼 보였어요 (2026-12 점검).
+           마우스가 있는 기기에서만, 고른 표시와 다르게 옅은 바탕색으로만 보여요. */
+        @media (hover: hover) and (pointer: fine) {
+            #mood-check .mood-opt:hover { background: #fffaf2; }
+        }
         #mood-check .mood-opt:active { background: var(--cream); transform: scale(0.985); }
         #mood-check .mo-emo { font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
         #mood-check .mo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -3391,6 +3421,14 @@
             display: block;
         }
         .bd-dot.on { background: var(--tangerine); }
+        .bd-go {
+            min-width: 54px; padding: 5px 9px; margin-left: 4px;
+            border: 0; border-radius: 999px;
+            background: var(--tangerine); color: #fff;
+            font-size: 0.78rem; font-weight: 700; font-family: inherit; cursor: pointer;
+        }
+        .bd-go.short { background: var(--line); color: var(--ink-soft); }
+        .bd-done { min-width: 54px; margin-left: 4px; text-align: center; font-size: 0.74rem; color: var(--ink-soft); }
         .bd-tell {
             margin: 12px 0 10px;
             font-size: 0.78rem;
@@ -4325,6 +4363,17 @@
         .collection-close, .mission-panel button, .onb-card button {
             border-radius: var(--radius-xl);
             box-shadow: var(--shadow-pop);
+        }
+        /* 도감·미션 오른쪽 위 닫기 — 판을 내려도 위에 붙어 있어요 */
+        .collection-panel .panel-x, .mission-panel .panel-x {
+            position: sticky; top: 0; z-index: 2;
+            display: grid; place-items: center;
+            width: 36px; height: 36px; padding: 0;
+            margin: -10px -4px -26px auto;
+            border: 0; border-radius: 50%;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 2px 8px rgba(58, 44, 30, 0.18);
+            color: #5a4632; font-size: 1rem; font-weight: 700; cursor: pointer;
         }
         .collection-close:active, .mission-panel button:active, .onb-card button:active {
             animation: bouncy 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -5559,9 +5608,13 @@
             align-items: center;
             justify-content: center;
             padding: 20px;
-            background: rgba(28, 26, 34, 0.6);
+            background: rgba(28, 26, 34, 0.66);
+            /* 뒤 화면 글씨가 비쳐 어수선했어요 (2026-12 점검) */
+            -webkit-backdrop-filter: blur(6px);
+            backdrop-filter: blur(6px);
         }
         #usage-notice.show { display: flex; }
+        #usage-notice .un-card:focus, #usage-notice .un-card:focus-visible { outline: none; }
         #usage-notice .un-card {
             width: 100%;
             max-width: 360px;
@@ -5721,6 +5774,18 @@
 
         /* 마음 날씨 결과 아래 자기 돌봄·도움 요청 카드 */
         #mood-check .mood-card { max-height: calc(100dvh - 48px); overflow-y: auto; }
+        /* 결과 카드가 길어 카드 안에서 한 번 더 스크롤되던 것 (2026-12 점검).
+           연락처는 접거나 숨기지 않고(1탭 유지) 109 전화만 한 줄 전체, 나머지는 두 칸으로 */
+        #mood-check .sc-contacts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+        #mood-check .sc-contacts a {
+            margin-top: 0;
+            padding: 8px 6px;
+            font-size: 0.8rem;
+            line-height: 1.35;
+            display: flex; align-items: center; justify-content: center;
+            flex-wrap: wrap; column-gap: 3px;
+        }
+        #mood-check .sc-contacts a:first-child { grid-column: 1 / -1; padding: 10px 12px; font-size: 0.86rem; }
         .self-care {
             text-align: left;
             margin: 4px 0 14px;

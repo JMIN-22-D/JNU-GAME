@@ -26,8 +26,12 @@ $testJs   = ReadText (Join-Path $scratch "inject-selftest.js")
 function Build($isDemo, $outName) {
     $html = ReadText (Join-Path $www "index.html")
 
-    # error reporter goes first, in its own block
-    $html = $html.Replace("<body>", "<body>`r`n<script>`r`n" + $errJs + "`r`n</script>")
+    # error reporter goes first, in its own block.
+    # DEMO.html only: on the release build students saw raw script errors in a
+    # red bar over the whole app (2026-12 review). The release logs to the console.
+    if ($isDemo) {
+        $html = $html.Replace("<body>", "<body>`r`n<script>`r`n" + $errJs + "`r`n</script>")
+    }
 
     # NOTE: autofill used to be switched on here so a demo started with
     # everything unlocked. Now that coins actually buy furniture, tools and

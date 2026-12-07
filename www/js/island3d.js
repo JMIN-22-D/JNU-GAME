@@ -3191,16 +3191,27 @@
         var warmth = w ? w.warmth : 0;
         var done = 0, total = 0;
 
+        // [2026-12 점검] 점은 되살린 단계만큼만 켭니다 (구역마다 2단계, 합쳐서 위의 0/10).
+        // 되살리기도 여기서 바로 합니다. 예전엔 기록 탭에만 있었는데 여기서는 '포털 화면' 이라고 불러 헷갈렸어요.
+        var RS = window.jerokiRestore;
+        var canAny = false;
         var rows = BOARD_ZONES.map(function (z) {
             var lv = zoneLv(z.k);
             done += (lv - 1); total += 2;
-            var dots = [0, 1, 2].map(function (i) {
-                return '<i class="bd-dot' + (i < lv ? ' on' : '') + '"></i>';
+            var dots = [0, 1].map(function (i) {
+                return '<i class="bd-dot' + (i < lv - 1 ? ' on' : '') + '"></i>';
             }).join("");
+            var cost = (RS && lv < 3) ? RS.cost(z.k) : null;
+            var ok = cost !== null && warmth >= cost;
+            if (ok) canAny = true;
+            var act = lv >= 3 ? '<span class="bd-done">완료</span>'
+                : cost === null ? ''
+                : '<button type="button" class="bd-go' + (ok ? '' : ' short') + '" data-k="' + z.k + '"' +
+                  ' aria-label="' + z.name + ' 온기 ' + cost + '으로 되살리기">🔥' + cost + '</button>';
             return '<div class="bd-row' + (lv >= 3 ? ' full' : '') + '">' +
                        '<span class="bd-emo">' + z.emoji + '</span>' +
                        '<span class="bd-name">' + z.name + '</span>' +
-                       '<span class="bd-dots">' + dots + '</span>' +
+                       '<span class="bd-dots">' + dots + '</span>' + act +
                    '</div>';
         }).join("");
 
@@ -3211,7 +3222,8 @@
         var tell;
         if (done === total) tell = "섬이 다 되살아났어요 🎉";
         else if (heldDecorCount()) tell = "가진 조경물을 빈 자리에 놓아보세요.";
-        else tell = "포털 화면 '제록이 섬 복원'에서 온기를 들일 수 있어요.";
+        else if (canAny) tell = "온기가 모였어요. 🔥 단추를 눌러 되살려 보세요.";
+        else tell = "병아리를 돌보고 섬에서 일하면 온기가 쌓여요. 모이면 여기서 🔥 단추로 되살려요.";
 
         showPanel("📋 섬 현황판",
             '<div class="bd-top">' +
@@ -3224,6 +3236,16 @@
             '<div class="bd-tell">' + tell + '</div>' +
             '<button type="button" id="i3-close">닫기</button>');
         elPanel.querySelector("#i3-close").onclick = closePanel;
+        elPanel.querySelectorAll(".bd-go").forEach(function (b) {
+            b.onclick = function () {
+                if (!RS) return;
+                if (RS.restore(b.getAttribute("data-k"))) {
+                    updateHud();
+                    if (mode2d) render2D();
+                }
+                readBoard();          // 단계·온기를 바로 다시 보여 줘요
+            };
+        });
     }
 
     // ---- 도구 효과 ------------------------------------------------------
@@ -4438,6 +4460,17 @@
         });
     }
 
+    // 3D 없이 가벼운 화면으로만 섬을 엽니다.
+    // [2026-12 점검] 예전엔 goArea 를 먼저 불러서 mode2d 가 꺼진 채 3D 장면(scene)을 지우려다
+    // "Cannot read properties of undefined (reading 'add')" 로 멈췄어요. 2D 를 먼저 켭니다.
+    async function open2D(reason) {
+        open = true;
+        await load();
+        mode2d = true;
+        goArea(area || "hub");
+        enter2D(reason);
+    }
+
     async function showIsland() {
         if (open) return;
         buildUi();
@@ -4456,10 +4489,7 @@
         // [배포 점검 1] WebGL 이 안 되면 여기서 막지 않고 2D 로 갑니다.
         // 예전에는 alert 만 띄우고 섬 자체를 못 들어갔어요.
         if (!webglAvailable()) {
-            open = true;
-            await load();
-            goArea(area || "hub");
-            enter2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
+            await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
             return;
         }
 
@@ -4468,7 +4498,15 @@
             // 프레임이 길어지고, 그만큼 터치 반응도 늦어졌습니다. 1.5배로 묶고,
             // 그 이상 촘촘한 화면은 안티앨리어싱 없이도 계단이 거의 안 보여 끕니다.
             var dpr = window.devicePixelRatio || 1;
-            renderer = new THREE.WebGLRenderer({ canvas: elCanvas, antialias: dpr < 1.5 });
+            // WebGL 검사는 통과해도 실제로 그릴 판을 못 만드는 기기가 있어요 (GPU 차단·메모리 부족).
+            // 그때도 오류로 멈추지 않고 가벼운 화면으로 엽니다.
+            try {
+                renderer = new THREE.WebGLRenderer({ canvas: elCanvas, antialias: dpr < 1.5 });
+            } catch (e) {
+                renderer = null;
+                await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
+                return;
+            }
             renderer.setPixelRatio(Math.min(1.5, dpr));
             // 그림자가 있고 없고가 입체감을 제일 크게 가릅니다.
             // 휴대폰도 감당하도록 그림자맵은 1024 한 장만 씁니다.
@@ -4641,7 +4679,7 @@
         // [배포 점검 1] 3D 가 잘 돌아도 버거우면 직접 가벼운 화면으로 갈 수 있게
         elRoot.querySelector("#i3-flatbtn").onclick = function () {
             if (mode2d) {
-                if (!webglAvailable()) { msg("이 기기에서는 3D 화면을 쓸 수 없어요."); return; }
+                if (!webglAvailable() || !renderer) { msg("이 기기에서는 3D 화면을 쓸 수 없어요."); return; }
                 mode2d = false;
                 stop2dTimer();
                 elRoot.classList.remove("flat");

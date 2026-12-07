@@ -525,7 +525,10 @@
             var gl = elCanvas.getContext("webgl") || elCanvas.getContext("experimental-webgl");
             if (!gl) { failed = true; return false; }
 
-            renderer = new THREE.WebGLRenderer({ canvas: elCanvas, antialias: true, alpha: true });
+            // 위에서 확인용으로 잡은 맥락을 그대로 넘깁니다. 안 넘기면 three 가 같은 판에
+            // webgl2 를 새로 달라고 했다가 "existing context of a different type" 오류를
+            // 콘솔에 남기고서야 webgl 로 돌아갔습니다. 그리는 방식은 전과 같습니다.
+            renderer = new THREE.WebGLRenderer({ canvas: elCanvas, context: gl, antialias: true, alpha: true });
             renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
             renderer.shadowMap.enabled = true;
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -855,7 +858,7 @@
             var cv = document.createElement("canvas");
             var gl = cv.getContext("webgl") || cv.getContext("experimental-webgl");
             if (!gl) return false;
-            snapRenderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+            snapRenderer = new THREE.WebGLRenderer({ canvas: cv, context: gl, antialias: true, alpha: true });
             snapRenderer.setPixelRatio(1);
             snapRenderer.setSize(px, px, false);
 

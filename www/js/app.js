@@ -798,7 +798,7 @@
         if (key === currentWeather) return;
         currentWeather = key;
         applyWeatherBadge();
-        showEventToast(SIGNAL_ADVICE[color] || "", "neutral");
+        showEventToast(SIGNAL_ADVICE[color] || "", "neutral", "bottom");
     }
 
     function applyWeatherBadge() {
@@ -1107,6 +1107,9 @@
         return true;
     }
 
+    // [2026-12 점검] 섬 안 현황판에서도 바로 되살릴 수 있게 열어 둡니다 (예전엔 기록 탭에서만 됐어요)
+    window.jerokiRestore = { cost: zoneNextCost, restore: restoreZone };
+
     function restoredCount() {
         return RESTORE_ORDER.reduce((a, k) => a + (zoneStage(k) - 1), 0);
     }
@@ -1126,8 +1129,10 @@
             // 창고, 배 매는 말뚝" 같은 긴 목록이 통째로 박혀 있었습니다.
             // 다섯 칸이 900px 가까이 되니 섬이 지저분해 보일 수밖에 없었어요.
             // 이름·단계·값만 한 줄로 두고, 자세한 건 눌렀을 때만 폅니다.
-            const dots = [0, 1, 2].map(i =>
-                '<i class="rs-dot' + (i < st ? ' on' : '') + '"></i>').join('');
+            // 점은 '되살린 단계' 만큼 켭니다. 구역마다 2단계라 다섯 곳 합쳐 10단계 (위의 0 / 10 과 같은 수).
+            // 예전엔 처음부터 점이 하나씩 켜져 있어 '0 / 10' 과 안 맞아 보였어요 (2026-12 점검).
+            const dots = [0, 1].map(i =>
+                '<i class="rs-dot' + (i < st - 1 ? ' on' : '') + '"></i>').join('');
             html += '<div class="restore-row' + (done ? " done" : "") + '" data-zone="' + key + '">' +
                 '<div class="rs-head" onclick="toggleRestoreRow(\'' + key + '\')">' +
                     '<span class="rs-ico">' + z.emoji + '</span>' +
@@ -2212,11 +2217,13 @@
     }
 
     let eventToastTimeout = null;
-    function showEventToast(text, type) {
+    // where === "bottom" 이면 아래 탭 바 바로 위에 띄워요. 홈의 신호등을 누르면 위쪽 토스트가
+    // "느껴지는 대로 신호등을 눌러보세요" 안내를 덮었거든요 (2026-12 점검).
+    function showEventToast(text, type, where) {
         const el = document.getElementById("event-toast");
         if (!el) return;
         el.innerText = text;
-        el.className = "event-toast show " + (type || "neutral");
+        el.className = "event-toast show " + (type || "neutral") + (where === "bottom" ? " at-bottom" : "");
         clearTimeout(eventToastTimeout);
         eventToastTimeout = setTimeout(() => el.classList.remove("show"), 3200);
     }
@@ -7470,11 +7477,11 @@
     const GAME_TIPS = {
         care: { icon: "🐣", title: "보살피기",
             lines: ["밥 주고 · 쓰다듬고 · 재워주면 아래 막대가 올라가요.",
-                    "쓰다듬기는 버튼을 누르는 게 아니라, 병아리 몸 위를 손가락으로 끌어주세요.",
+                    "쓰다듬기는 아래 🤗 쓰다듬기 버튼을 눌러도 되고, 병아리 몸 위를 손가락으로 쓸어줘도 돼요.",
                     "무엇을 많이 해줬는지에 따라 다른 새로 자랍니다."] },
         farm: { icon: "🌾", title: "농장",
             lines: ["밭에 들어가 씨앗을 심고, 다 자라면 거두세요.",
-                    "거둔 작물은 상점에서 밥으로 바꿉니다.",
+                    "거둔 작물은 농장 입구 아래 🍳 부엌에서 밥으로 만들어요.",
                     "코인을 모으면 새 농장도 열 수 있어요."] },
         fish: { icon: "🎣", title: "낚시",
             lines: ["던지고 기다리다가, 찌가 움직이면 당기세요.",
@@ -7661,7 +7668,7 @@
             if (!ov) {
                 ov = document.createElement('div');
                 ov.id = 'usage-notice';
-                ov.innerHTML = '<div class="un-card" role="dialog" aria-modal="true" aria-labelledby="un-title"></div>';
+                ov.innerHTML = '<div class="un-card" role="dialog" aria-modal="true" aria-labelledby="un-title" tabindex="-1"></div>';
                 document.body.appendChild(ov);
             }
             const card = ov.querySelector('.un-card');
@@ -7691,7 +7698,9 @@
                     done();
                 };
                 card.scrollTop = 0;
-                setTimeout(function () { try { card.querySelector('.un-ok').focus(); } catch (e) {} }, 50);
+                // 단추에 포커스를 주면 손가락으로 연 사람에게도 파란 테두리가 떠서 '이미 누른 것' 처럼 보였어요
+                // (2026-12 점검). 카드에 포커스를 줘서 화면 읽기 프로그램은 처음부터 읽고, 테두리는 안 보여요.
+                setTimeout(function () { try { card.focus({ preventScroll: true }); } catch (e) {} }, 50);
             }
             paint();
             ov.classList.add('show');
@@ -7760,7 +7769,7 @@
     // 초기화로 온보딩부터 다시 시작할 수 있게 해뒀습니다.
     // 버그 제보를 받을 때 어느 빌드인지 알 수 있도록 버전도 같이 띄웁니다.
     // ===================================================================
-    const APP_VERSION = "0.53.0";
+    const APP_VERSION = "0.54.0";
 
     function renderBuildInfo() {
         const el = document.getElementById('footer-build');

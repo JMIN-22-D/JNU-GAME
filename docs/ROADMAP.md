@@ -178,8 +178,10 @@ powershell -File "tools\build.ps1"
 둘 다 CSS·JS·이미지를 안에 다 넣어서 **더블클릭만으로 열립니다.** 서버도 인터넷도
 필요 없고, USB나 메신저로 보내도 그대로 동작합니다.
 
-오류가 나면 화면 맨 위에 빨간 줄로 내용이 뜹니다(`tools/inject-errbar.js`).
-정상일 때는 아무것도 뜨지 않습니다.
+`DEMO.html` 은 오류가 나면 화면 맨 위에 빨간 줄로 내용이 뜹니다(`tools/inject-errbar.js`).
+정상일 때는 아무것도 뜨지 않습니다. 배포판(`jeju_life_support_portal (6).html`)에는
+넣지 않습니다. 학생 화면에 날것의 오류 문구가 뜨지 않게 하려는 것으로, 오류는 콘솔에만 남습니다
+(2026-12 분석 보고서 반영).
 
 > `tools/build.ps1` 은 **순수 ASCII로 유지**해야 합니다. 윈도우 PowerShell 5.1이
 > .ps1 을 ANSI로 읽어서, 스크립트 안에 한글을 넣으면 깨져서 파싱 자체가 실패합니다.
