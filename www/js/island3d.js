@@ -238,6 +238,8 @@
     var texCache = {};
 
     var elRoot, elCanvas, elMsg, elPrompt, elBag, elCoins, elWhere;
+    var elLoading = null;            // 3D 섬 로딩 안내 (0.54.1-test)
+    var loading = false, firstFramePending = false, openToken = 0;
     var elDlg, elDlgName, elDlgRole, elDlgText, elPanel;
     var elDlgCount, elDlgNext, elDlgEnd;
 
@@ -3998,6 +4000,8 @@
         }
 
         renderer.render(scene, camera);
+        // 로딩 안내는 첫 프레임이 실제로 그려진 뒤에 닫습니다 (빈 화면이 번쩍이지 않게)
+        if (firstFramePending) { firstFramePending = false; hideLoadingOverlay(); }
         raf = requestAnimationFrame(loop);
     }
 
@@ -4284,6 +4288,8 @@
     }
 
     function enter2D(reason) {
+        firstFramePending = false;
+        hideLoadingOverlay();
         mode2d = true;
         if (elRoot) elRoot.classList.add("flat");
         if (reason) msg(reason);
@@ -4471,11 +4477,45 @@
         enter2D(reason);
     }
 
+    function showLoadingOverlay() {
+        if (elLoading) elLoading.classList.add("show");
+        if (elRoot) elRoot.classList.add("loading");
+    }
+    function hideLoadingOverlay() {
+        if (elLoading) elLoading.classList.remove("show");
+        if (elRoot) elRoot.classList.remove("loading");
+    }
+    // 브라우저가 이전 화면(로딩 안내)을 실제로 한 번 그린 뒤에 다음 작업을 하도록
+    // 한 프레임을 기다립니다.
+    function nextFrame() {
+        return new Promise(function (res) { requestAnimationFrame(function () { res(); }); });
+    }
+    // 로딩 중에 '나가기'를 누른 경우: 초기화가 끝나도 화면을 다시 띄우지 않게 합니다.
+    function cancelLoading() {
+        openToken++;
+        loading = false;
+        firstFramePending = false;
+        hideLoadingOverlay();
+        if (elRoot) elRoot.classList.remove("show");
+        var mv = document.getElementById("main-view");
+        if (mv) mv.style.display = "flex";
+        window.scrollTo(0, 0);
+    }
+
+    var sceneReady = false;           // 장면 초기화가 끝까지 됐는지 (로딩 중 취소 뒤 재진입 대비)
+
     async function showIsland() {
-        if (open) return;
+        if (open || loading) return;
+        var token = ++openToken;
+        loading = true;
         buildUi();
         document.getElementById("main-view").style.display = "none";
         elRoot.classList.add("show");
+        // [0.54.1-test] 3D 섬은 처음 장면을 만들 때 몇 초 멈추는 기기가 있었습니다.
+        // 무거운 초기화 전에 로딩 안내를 먼저 띄우고, 브라우저가 그 화면을 그린
+        // 다음 프레임에 초기화를 시작합니다.
+        try { if (window.JerokI18n) window.JerokI18n.apply(elRoot); } catch (e) {}
+        showLoadingOverlay();
         // [F-4 터치 지연] 병아리 탭에서 바로 섬으로 오면 병아리·낚시·광산 3D 가 숨은 채로
         // 매 프레임 계속 그려져서, 보급형 휴대폰에서 섬이 두 배로 무거워졌습니다.
         try {
@@ -4483,121 +4523,159 @@
             if (window.scene3d) { window.scene3d.fish.hide(); window.scene3d.mine.hide(); }
         } catch (e) {}
 
-        // 섬은 조작이 제일 낯선 곳이라, 처음 오는 사람에게 한 번 짚어줍니다
-        try { if (window.showGameTip) window.showGameTip("island"); } catch (e) {}
+        // 로딩 안내가 먼저 그려지도록 두 프레임을 기다립니다.
+        await nextFrame();
+        await nextFrame();
+        if (token !== openToken) return;      // 로딩 중에 나가기를 누른 경우
 
-        // [배포 점검 1] WebGL 이 안 되면 여기서 막지 않고 2D 로 갑니다.
-        // 예전에는 alert 만 띄우고 섬 자체를 못 들어갔어요.
-        if (!webglAvailable()) {
-            await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
-            return;
-        }
-
-        if (!renderer) {
-            // [F-4] 고해상도 화면에서 2배 픽셀 + 안티앨리어싱은 보급형 GPU 에 너무 무거워서
-            // 프레임이 길어지고, 그만큼 터치 반응도 늦어졌습니다. 1.5배로 묶고,
-            // 그 이상 촘촘한 화면은 안티앨리어싱 없이도 계단이 거의 안 보여 끕니다.
-            var dpr = window.devicePixelRatio || 1;
-            // WebGL 검사는 통과해도 실제로 그릴 판을 못 만드는 기기가 있어요 (GPU 차단·메모리 부족).
-            // 그때도 오류로 멈추지 않고 가벼운 화면으로 엽니다.
-            try {
-                renderer = new THREE.WebGLRenderer({ canvas: elCanvas, antialias: dpr < 1.5 });
-            } catch (e) {
-                renderer = null;
+        try {
+            // [배포 점검 1] WebGL 이 안 되면 여기서 막지 않고 2D 로 갑니다.
+            // 예전에는 alert 만 띄우고 섬 자체를 못 들어갔어요.
+            if (!webglAvailable()) {
+                loading = false;
                 await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
+                try { if (window.showGameTip) window.showGameTip("island"); } catch (e) {}
                 return;
             }
-            renderer.setPixelRatio(Math.min(1.5, dpr));
-            // 그림자가 있고 없고가 입체감을 제일 크게 가릅니다.
-            // 휴대폰도 감당하도록 그림자맵은 1024 한 장만 씁니다.
-            renderer.shadowMap.enabled = true;
-            renderer.shadowMap.type = THREE.PCFShadowMap;   // [F-4] Soft 보다 훨씬 가볍고 차이는 작음
-            renderer.outputEncoding = THREE.sRGBEncoding;
 
-            scene = new THREE.Scene();
-            camera = new THREE.PerspectiveCamera(68, 1, 0.1, 260);
-            camera.rotation.order = "YXZ";
+            if (!renderer || !sceneReady) {
+                // [F-4] 고해상도 화면에서 2배 픽셀 + 안티앨리어싱은 보급형 GPU 에 너무 무거워서
+                // 프레임이 길어지고, 그만큼 터치 반응도 늦어졌습니다. 1.5배로 묶고,
+                // 그 이상 촘촘한 화면은 안티앨리어싱 없이도 계단이 거의 안 보여 끕니다.
+                // [0.54.1-test] devicePixelRatio 상한을 1.5 로 정해 그대로 씁니다.
+                var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+                if (!renderer) {
+                    // WebGL 검사는 통과해도 실제로 그릴 판을 못 만드는 기기가 있어요 (GPU 차단·메모리 부족).
+                    // 그때도 오류로 멈추지 않고 가벼운 화면으로 엽니다.
+                    try {
+                        renderer = new THREE.WebGLRenderer({ canvas: elCanvas, antialias: dpr < 1.5 });
+                    } catch (e) {
+                        renderer = null;
+                        loading = false;
+                        await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
+                        try { if (window.showGameTip) window.showGameTip("island"); } catch (e) {}
+                        return;
+                    }
+                    renderer.setPixelRatio(dpr);
+                    // 그림자가 있고 없고가 입체감을 제일 크게 가릅니다.
+                    // 휴대폰도 감당하도록 그림자맵은 1024 한 장만 씁니다.
+                    renderer.shadowMap.enabled = true;
+                    renderer.shadowMap.type = THREE.PCFShadowMap;   // [F-4] Soft 보다 훨씬 가볍고 차이는 작음
+                    renderer.outputEncoding = THREE.sRGBEncoding;
+                }
 
-            scene.add(new THREE.HemisphereLight(0xfdf3dc, 0x6b8a4a, 0.95));
-            sunLight = new THREE.DirectionalLight(0xfff4e0, 1.05);
-            sunLight.position.set(11, 18, 7);
-            sunLight.castShadow = true;
-            sunLight.shadow.mapSize.set(1024, 1024);
-            sunLight.shadow.camera.near = 1;
-            sunLight.shadow.camera.far = 60;
-            sunLight.shadow.camera.left = -18;
-            sunLight.shadow.camera.right = 18;
-            sunLight.shadow.camera.top = 18;
-            sunLight.shadow.camera.bottom = -18;
-            sunLight.shadow.bias = -0.0012;
-            scene.add(sunLight);
-            scene.add(sunLight.target);
-            // 그늘이 새까매지지 않도록 반대쪽에서 아주 약하게 채웁니다
-            var fill = new THREE.DirectionalLight(0xcfe4ff, 0.25);
-            fill.position.set(-9, 7, -8);
-            scene.add(fill);
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(68, 1, 0.1, 260);
+                camera.rotation.order = "YXZ";
 
-            ring = new THREE.Group();
-            var rm = mat(0xff7a30, { emissive: 0x7a2a08 });
-            var tor = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 8, 26), rm);
-            tor.rotation.x = -Math.PI / 2; ring.add(tor);
-            for (var d = 0; d < 10; d++) {
-                var an = (Math.PI * 2 * d) / 10;
-                var dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), rm);
-                dot.position.set(Math.cos(an) * 0.72, 0.02, Math.sin(an) * 0.72);
-                ring.add(dot);
+                scene.add(new THREE.HemisphereLight(0xfdf3dc, 0x6b8a4a, 0.95));
+                sunLight = new THREE.DirectionalLight(0xfff4e0, 1.05);
+                sunLight.position.set(11, 18, 7);
+                sunLight.castShadow = true;
+                sunLight.shadow.mapSize.set(1024, 1024);
+                sunLight.shadow.camera.near = 1;
+                sunLight.shadow.camera.far = 60;
+                sunLight.shadow.camera.left = -18;
+                sunLight.shadow.camera.right = 18;
+                sunLight.shadow.camera.top = 18;
+                sunLight.shadow.camera.bottom = -18;
+                sunLight.shadow.bias = -0.0012;
+                scene.add(sunLight);
+                scene.add(sunLight.target);
+                // 그늘이 새까매지지 않도록 반대쪽에서 아주 약하게 채웁니다
+                var fill = new THREE.DirectionalLight(0xcfe4ff, 0.25);
+                fill.position.set(-9, 7, -8);
+                scene.add(fill);
+
+                ring = new THREE.Group();
+                var rm = mat(0xff7a30, { emissive: 0x7a2a08 });
+                var tor = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 8, 26), rm);
+                tor.rotation.x = -Math.PI / 2; ring.add(tor);
+                for (var d = 0; d < 10; d++) {
+                    var an = (Math.PI * 2 * d) / 10;
+                    var dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), rm);
+                    dot.position.set(Math.cos(an) * 0.72, 0.02, Math.sin(an) * 0.72);
+                    ring.add(dot);
+                }
+                ring.visible = false;
+                scene.add(ring);
+
+                msg("섬을 그리는 중…");
+                await loadTextures();     // 구역을 짓기 전에 다 받아둬야 단색으로 안 나옵니다
+                if (token !== openToken) return;
+
+                // 손에 든 낚싯대는 카메라에 붙입니다. three.js 는 카메라가 씬에
+                // 들어가 있어야 그 자식이 그려집니다.
+                scene.add(camera);
+                rodView = makeRod();
+                rodView.visible = false;
+                camera.add(rodView);
+
+                // 찌와 낚싯줄은 씬에 둡니다 (구역을 다시 지어도 살아남도록)
+                castBobber = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 9), mat(0xee4738));
+                var stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.06, 12), mat(0xffffff));
+                castBobber.add(stripe);
+                castBobber.visible = false;
+                scene.add(castBobber);
+
+                var lg = new THREE.BufferGeometry();
+                lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+                castLine = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf2f2f2, transparent: true, opacity: 0.85 }));
+                castLine.visible = false;
+                castLine.frustumCulled = false;
+                scene.add(castLine);
+
+                await load();
+                if (token !== openToken) return;
+                sceneReady = true;
             }
-            ring.visible = false;
-            scene.add(ring);
 
-            msg("섬을 그리는 중…");
-            await loadTextures();     // 구역을 짓기 전에 다 받아둬야 단색으로 안 나옵니다
+            open = true; lastT = 0; busy = false; keys = {};
+            resize();
+            goArea(area);
+            updateHud();
 
-            // 손에 든 낚싯대는 카메라에 붙입니다. three.js 는 카메라가 씬에
-            // 들어가 있어야 그 자식이 그려집니다.
-            scene.add(camera);
-            rodView = makeRod();
-            rodView.visible = false;
-            camera.add(rodView);
+            window.addEventListener("keydown", onKey, { passive: false });
+            window.addEventListener("keyup", onKey);
+            window.addEventListener("resize", resize);
+            elRoot.addEventListener("mousedown", onDown);
+            window.addEventListener("mousemove", onMove);
+            window.addEventListener("mouseup", onUp);
+            elRoot.addEventListener("touchstart", onDown, { passive: false });
+            elRoot.addEventListener("touchmove", onMove, { passive: false });
+            elRoot.addEventListener("touchend", onUp);
 
-            // 찌와 낚싯줄은 씬에 둡니다 (구역을 다시 지어도 살아남도록)
-            castBobber = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 9), mat(0xee4738));
-            var stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.06, 12), mat(0xffffff));
-            castBobber.add(stripe);
-            castBobber.visible = false;
-            scene.add(castBobber);
-
-            var lg = new THREE.BufferGeometry();
-            lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
-            castLine = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf2f2f2, transparent: true, opacity: 0.85 }));
-            castLine.visible = false;
-            castLine.frustumCulled = false;
-            scene.add(castLine);
-
-            await load();
+            firstFramePending = true;      // 첫 프레임이 그려지면 로딩 안내를 닫습니다
+            loop();
+            loading = false;
+            // 섬은 조작이 제일 낯선 곳이라, 처음 오는 사람에게 한 번 짚어줍니다
+            // (로딩 안내를 먼저 보여 준 뒤 첫 화면과 함께 띄웁니다)
+            try { if (window.showGameTip) window.showGameTip("island"); } catch (e) {}
+        } catch (err) {
+            // 장면을 만들다 오류가 나도 안내가 멈춰 있지 않게 가벼운 화면으로 이어 갑니다.
+            if (token === openToken) {
+                loading = false;
+                firstFramePending = false;
+                hideLoadingOverlay();
+                try {
+                    await open2D("이 기기에서는 3D가 어려워서 가벼운 화면으로 열었어요 🌿");
+                    try { if (window.showGameTip) window.showGameTip("island"); } catch (e) {}
+                } catch (e2) {
+                    if (elRoot) elRoot.classList.remove("show");
+                    var mv = document.getElementById("main-view");
+                    if (mv) mv.style.display = "flex";
+                }
+            }
         }
-
-        open = true; lastT = 0; busy = false; keys = {};
-        resize();
-        goArea(area);
-        updateHud();
-
-        window.addEventListener("keydown", onKey, { passive: false });
-        window.addEventListener("keyup", onKey);
-        window.addEventListener("resize", resize);
-        elRoot.addEventListener("mousedown", onDown);
-        window.addEventListener("mousemove", onMove);
-        window.addEventListener("mouseup", onUp);
-        elRoot.addEventListener("touchstart", onDown, { passive: false });
-        elRoot.addEventListener("touchmove", onMove, { passive: false });
-        elRoot.addEventListener("touchend", onUp);
-
-        loop();
     }
 
     function hideIsland() {
+        if (!open && loading) { cancelLoading(); return; }   // 로딩 중에 닫기(하드웨어 뒤로가기 등)
         if (!open) return;
         open = false;
+        loading = false;
+        firstFramePending = false;
+        hideLoadingOverlay();
         flushSave();                           // [F-4] 몰아 둔 저장을 바로 씀
         stop2dTimer();                         // [배포 점검 1]
         if (raf) { cancelAnimationFrame(raf); raf = null; }
@@ -4625,6 +4703,15 @@
         elRoot.id = "island3d-view";
         elRoot.innerHTML =
             '<canvas id="i3-canvas"></canvas>' +
+            // 무거운 3D 장면을 만들기 전에 먼저 띄우는 안내. #i3-ui 보다 앞에 두어
+            // 위쪽 '나가기' 버튼은 로딩 중에도 누를 수 있습니다.
+            '<div id="i3-loading" role="status" aria-live="polite">' +
+                '<div class="i3-loading-card">' +
+                    '<div class="i3-loading-spinner" aria-hidden="true"></div>' +
+                    '<b data-i18n="island.loading">제록이 섬을 불러오는 중이에요…</b>' +
+                    '<span data-i18n="island.loadingSub">잠시만 기다려 주세요</span>' +
+                '</div>' +
+            '</div>' +
             '<div id="i3-cross">✛</div>' +
             '<div id="i3-ui">' +
                 '<div id="i3-top">' +
@@ -4656,6 +4743,7 @@
         document.body.appendChild(elRoot);
 
         elCanvas = elRoot.querySelector("#i3-canvas");
+        elLoading = elRoot.querySelector("#i3-loading");
         elMsg = elRoot.querySelector("#i3-msg");
         elPrompt = elRoot.querySelector("#i3-prompt");
         elBag = elRoot.querySelector("#i3-bag");
@@ -4674,6 +4762,7 @@
         elDlgEnd.onclick = function (e) { e.stopPropagation(); endDialog(); };
 
         elRoot.querySelector("#i3-exit").onclick = function () {
+            if (loading) { cancelLoading(); area = "hub"; return; }   // 로딩 중에 나가기
             if (area !== "hub") goArea("hub"); else hideIsland();
         };
         // [배포 점검 1] 3D 가 잘 돌아도 버거우면 직접 가벼운 화면으로 갈 수 있게
@@ -4716,6 +4805,6 @@
 
     window.showIsland = showIsland;
     window.hideIsland = hideIsland;
-    window.isIslandOpen = function () { return open; };
+    window.isIslandOpen = function () { return open || loading; };
     window.flushIslandSave = flushSave;   // 앱을 내릴 때 app.js 가 부릅니다
 })();
