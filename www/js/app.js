@@ -154,6 +154,73 @@
     }
 
     // ===================================================================
+    // 다국어 도우미 (KO / EN) — js/i18n.js 의 사전을 읽습니다.
+    // i18n.js 가 없거나 한국어(ko)일 때는 지금까지의 한국어 원문이 그대로 나옵니다.
+    // 위기 연락처 번호는 언어와 상관없이 js/copy.js 의 CONTACTS 하나만 씁니다
+    // (여기서는 버튼에 보이는 이름·안내 문장만 바꿉니다).
+    // ===================================================================
+    function tr(key, fallback) {
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && I.has(key)) return I.t(key);
+        } catch (e) {}
+        return fallback;
+    }
+    function moodQuestions() {
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && I.has("mood.questions")) {
+                const q = I.t("mood.questions");
+                if (Array.isArray(q) && q.length) return q;
+            }
+        } catch (e) {}
+        return MOOD_QUESTIONS;
+    }
+    function weatherLabel(key) {
+        const w = weatherTypes[key] || weatherTypes.clear;
+        return tr("mood.weather." + key, w.label);
+    }
+    function signalLabels() {
+        return {
+            red: tr("signal.red", '🔴 지금 위험해요'),
+            orange: tr("signal.orange", '🟠 조금 힘들어요'),
+            green: tr("signal.green", '🟢 지금은 괜찮아요')
+        };
+    }
+    function selfCareFor(sig) {
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && I.has("mood.care." + sig)) return I.t("mood.care." + sig);
+        } catch (e) {}
+        return ((window.JEROK_COPY && window.JEROK_COPY.SELF_CARE) || {})[sig];
+    }
+    function introPages() {
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && I.has("onboarding.intro")) {
+                const p = I.t("onboarding.intro");
+                if (Array.isArray(p) && p.length) return p;
+            }
+        } catch (e) {}
+        return (window.JEROK_COPY && window.JEROK_COPY.INTRO) || [];
+    }
+    function contactLabel(c) {
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && I.has("contact." + c.id)) return I.t("contact." + c.id);
+        } catch (e) {}
+        return c.label;
+    }
+    function contactHours(h) {
+        if (!h) return "";
+        try {
+            const I = window.JerokI18n;
+            if (I && I.lang() === "en" && h === "24시간") return I.t("contact.hours.24", "24 hours");
+        } catch (e) {}
+        return h;
+    }
+
+    // ===================================================================
     // 오늘의 마음 묻기 (신호등 자동 선택)
     //
     // 예전엔 들어오자마자 빨강·주황·초록을 직접 고르게 했습니다. 그런데
@@ -222,7 +289,8 @@
     function moodProgress(step) {
         // 인사(0) · 문항 셋(1~3) · 결과(4)
         const dots = [];
-        for (let i = 0; i < MOOD_QUESTIONS.length; i++) {
+        const total = moodQuestions().length;
+        for (let i = 0; i < total; i++) {
             dots.push('<i class="mood-pip' + (i < step ? ' on' : (i === step ? ' now' : '')) + '"></i>');
         }
         return '<div class="mood-pips">' + dots.join('') + '</div>';
@@ -250,39 +318,40 @@
             const logo = document.querySelector('.logo-badge img');
             paintMood(
                 '<div class="mood-hero mood-hero-jerok">' + (logo ? '<img src="' + logo.src + '" alt="제록이">' : '🦌') + '</div>' +
-                '<h4>오늘 섬 날씨를 같이 정해볼까요?</h4>' +
-                '<p>제록이 섬의 하늘은 당신의 마음을 따라가요.<br>' +
-                '세 가지만 물어보고, 오늘 날씨로 섬을 열어 둘게요.</p>' +
-                '<button type="button" class="mood-ok" onclick="startMoodQuestions()">좋아요</button>' +
-                '<button type="button" class="mood-skip" onclick="skipMoodCheck()">그냥 둘러볼게요</button>');
+                '<h4>' + escapeHtml(tr('mood.intro.title', '오늘 섬 날씨를 같이 정해볼까요?')) + '</h4>' +
+                '<p>' + tr('mood.intro.body', '제록이 섬의 하늘은 당신의 마음을 따라가요.<br>세 가지만 물어보고, 오늘 날씨로 섬을 열어 둘게요.') + '</p>' +
+                '<button type="button" class="mood-ok" onclick="startMoodQuestions()">' + escapeHtml(tr('mood.intro.ok', '좋아요')) + '</button>' +
+                '<button type="button" class="mood-skip" onclick="skipMoodCheck()">' + escapeHtml(tr('mood.intro.skip', '그냥 둘러볼게요')) + '</button>');
             return;
         }
 
         const i = moodAnswers.length;
+        const questions = moodQuestions();
 
         // --- 결과 ---
-        if (i >= MOOD_QUESTIONS.length) {
+        if (i >= questions.length) {
             const score = moodAnswers.reduce((a, b) => a + b, 0);
             const sig = moodToSignal(score);
             const words = {
-                red: ["많이 지쳐 계시네요",
-                      "이 정도로 버티고 계셨다면, 혼자 감당할 일이 아니에요.<br>바로 연락할 곳을 띄워 둘게요."],
-                orange: ["조금 힘든 때인 것 같아요",
-                      "천천히 가도 괜찮아요.<br>오늘은 병아리랑 쉬엄쉬엄 지내요."],
-                green: ["오늘은 괜찮아 보여요",
-                      "이렇게 지나가는 날도 소중해요.<br>섬에서 편하게 놀다 가요."]
+                red: [tr("mood.result.red.title", "많이 지쳐 계시네요"),
+                      tr("mood.result.red.desc", "이 정도로 버티고 계셨다면, 혼자 감당할 일이 아니에요.<br>바로 연락할 곳을 띄워 둘게요.")],
+                orange: [tr("mood.result.orange.title", "조금 힘든 때인 것 같아요"),
+                      tr("mood.result.orange.desc", "천천히 가도 괜찮아요.<br>오늘은 병아리랑 쉬엄쉬엄 지내요.")],
+                green: [tr("mood.result.green.title", "오늘은 괜찮아 보여요"),
+                      tr("mood.result.green.desc", "이렇게 지나가는 날도 소중해요.<br>섬에서 편하게 놀다 가요.")]
             }[sig];
-            const w = weatherTypes[SIGNAL_WEATHER[sig]] || weatherTypes.clear;
+            const wKey = SIGNAL_WEATHER[sig];
+            const w = weatherTypes[wKey] || weatherTypes.clear;
             // 힘든 날(빨강)에는 연락처가 먼저입니다. 병아리로 가는 길은 그 아래에 남겨 둡니다.
             // 그 밖의 날에는 결과에서 곧장 병아리에게 갑니다 — 묻는 것이 게임으로 이어지게.
             const buttons = sig === 'red'
-                ? '<button type="button" class="mood-ok" onclick="applyMood(\'red\')">도움받을 곳 볼게요</button>' +
-                  '<button type="button" class="mood-skip" onclick="applyMood(\'red\', \'game\')">지금은 병아리 보러 갈래요</button>'
-                : '<button type="button" class="mood-ok" onclick="applyMood(\'' + sig + '\', \'game\')">🐣 병아리 만나러 가기</button>' +
-                  '<button type="button" class="mood-skip" onclick="applyMood(\'' + sig + '\')">홈에서 둘러볼게요</button>';
+                ? '<button type="button" class="mood-ok" onclick="applyMood(\'red\')">' + escapeHtml(tr('mood.result.helpBtn', '도움받을 곳 볼게요')) + '</button>' +
+                  '<button type="button" class="mood-skip" onclick="applyMood(\'red\', \'game\')">' + escapeHtml(tr('mood.result.chickNow', '지금은 병아리 보러 갈래요')) + '</button>'
+                : '<button type="button" class="mood-ok" onclick="applyMood(\'' + sig + '\', \'game\')">' + escapeHtml(tr('mood.result.meetChick', '🐣 병아리 만나러 가기')) + '</button>' +
+                  '<button type="button" class="mood-skip" onclick="applyMood(\'' + sig + '\')">' + escapeHtml(tr('mood.result.home', '홈에서 둘러볼게요')) + '</button>';
             // 결과 바로 아래 자기 돌봄·도움 요청 카드 (F-6, P0-13). 문구는 js/copy.js 의 SELF_CARE.
             // 위기 카드와는 별개이고, 병아리로 가는 출구(buttons)는 그대로 둡니다.
-            const care = ((window.JEROK_COPY && window.JEROK_COPY.SELF_CARE) || {})[sig];
+            const care = selfCareFor(sig);
             const careHtml = care
                 ? '<div class="self-care ' + sig + '">' +
                       '<div class="sc-title">' + escapeHtml(care.title) + '</div>' +
@@ -293,17 +362,17 @@
                 : '';
             paintMood(
                 '<div class="mood-weather ' + sig + '"><span class="mw-emo">' + w.emoji + '</span>' +
-                    '<span class="mw-text">오늘 섬 날씨 <b>' + w.label + '</b></span></div>' +
+                    '<span class="mw-text">' + escapeHtml(tr('mood.weather.line', '오늘 섬 날씨')) + ' <b>' + escapeHtml(weatherLabel(wKey)) + '</b></span></div>' +
                 '<h4>' + words[0] + '</h4>' +
                 '<p>' + words[1] + '</p>' +
                 careHtml +
                 buttons +
-                '<div class="mood-note">이건 검사가 아니에요. 홈의 신호등에서 언제든 바꿀 수 있어요.</div>');
+                '<div class="mood-note">' + escapeHtml(tr('mood.result.note', '이건 검사가 아니에요. 홈의 신호등에서 언제든 바꿀 수 있어요.')) + '</div>');
             return;
         }
 
         // --- 문항 ---
-        const Q = MOOD_QUESTIONS[i];
+        const Q = questions[i];
         paintMood(
             moodProgress(i) +
             '<h4>' + Q.q + '</h4>' +
@@ -314,8 +383,8 @@
                     '<span class="mo-text"><b>' + opt[1] + '</b><small>' + opt[2] + '</small></span>' +
                 '</button>'
             ).join('') +
-            (i > 0 ? '<button type="button" class="mood-back" onclick="backMood()">← 앞 질문</button>' : '') +
-            '<button type="button" class="mood-skip" onclick="skipMoodCheck()">건너뛰기</button>');
+            (i > 0 ? '<button type="button" class="mood-back" onclick="backMood()">' + escapeHtml(tr('mood.back', '← 앞 질문')) + '</button>' : '') +
+            '<button type="button" class="mood-skip" onclick="skipMoodCheck()">' + escapeHtml(tr('mood.skip', '건너뛰기')) + '</button>');
     }
 
     window.startMoodQuestions = function () { moodIntroShown = true; renderMoodStep(); };
@@ -353,11 +422,7 @@
     window.showMoodCheck = showMoodCheck;
 
     function selectSignal(color) {
-        const labels = {
-            red: '🔴 지금 위험해요',
-            orange: '🟠 조금 힘들어요',
-            green: '🟢 지금은 괜찮아요'
-        };
+        const labels = signalLabels();
         ['red', 'orange', 'green'].forEach(c => {
             document.getElementById('light-' + c).classList.toggle('active', c === color);
             document.getElementById('signal-panel-' + c).classList.toggle('active', c === color);
@@ -805,7 +870,7 @@
         const w = weatherTypes[currentWeather];
         const badge = document.getElementById("weather-badge");
         if (!badge || !w) return;
-        badge.innerText = w.emoji + " " + w.label;
+        badge.innerText = w.emoji + " " + weatherLabel(currentWeather);
         badge.className = "weather-badge weather-" + currentWeather;
     }
 
@@ -2113,6 +2178,7 @@
     }
 
     function goTab(tab) {
+        try { if (window.JerokAnalytics) window.JerokAnalytics.trackTab(tab); } catch (e) {}
         if (tab === 'game') {
             showGame();
         } else if (tab === 'chat') {
@@ -3938,6 +4004,7 @@
 
     // ===== 탭 전환 =====
     function switchTab(name) {
+        try { if (window.JerokAnalytics) window.JerokAnalytics.trackGameTab(name); } catch (e) {}
         const tabs = ["care", "farm", "fish", "mine", "walk", "play", "shop"];
         tabs.forEach(t => {
             document.getElementById("tab-panel-" + t).classList.toggle("active", t === name);
@@ -3986,7 +4053,7 @@
         currentWeather = r < 0.6 ? "clear" : (r < 0.8 ? "hot" : "rain");
         const w = weatherTypes[currentWeather];
         const badge = document.getElementById("weather-badge");
-        badge.innerText = w.emoji + " " + w.label;
+        badge.innerText = w.emoji + " " + weatherLabel(currentWeather);
         badge.className = "weather-badge weather-" + currentWeather;
 
         // 안내 문구도 겁주지 않는 쪽으로. 날씨는 경고가 아니라 분위기입니다.
@@ -7292,17 +7359,19 @@
     const CONTACT_ICON = { tel: "📞", sms: "💬", link: "💬" };
     function contactLinksHtml() {
         return CONTACTS.map(function (c, i) {
-            const text = (c.icon || CONTACT_ICON[c.type]) + ' ' + escapeHtml(c.label) +
-                (c.hours ? ' <small>(' + escapeHtml(c.hours) + ')</small>' : '');
+            const hours = contactHours(c.hours);
+            const text = (c.icon || CONTACT_ICON[c.type]) + ' ' + escapeHtml(contactLabel(c)) +
+                (hours ? ' <small>(' + escapeHtml(hours) + ')</small>' : '');
             const cls = i === 0 ? '' : ' class="secondary"';
+            const idAttr = ' data-contact-id="' + escapeHtml(c.id) + '"';
             if (c.type === 'link') {
-                return '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener"' + cls + '>' + text + '</a>';
+                return '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener"' + idAttr + cls + '>' + text + '</a>';
             }
             if (c.type === 'sms') {
-                return '<a href="sms:' + escapeHtml(c.number) + '" data-emergency="' + c.kind + '" data-emergency-sms' +
+                return '<a href="sms:' + escapeHtml(c.number) + '" data-emergency="' + c.kind + '" data-emergency-sms' + idAttr +
                     (c.body ? ' data-sms-body="' + escapeHtml(c.body) + '"' : '') + cls + '>' + text + '</a>';
             }
-            return '<a href="tel:' + escapeHtml(c.number) + '" data-emergency="' + c.kind + '"' + cls + '>' + text + '</a>';
+            return '<a href="tel:' + escapeHtml(c.number) + '" data-emergency="' + c.kind + '"' + idAttr + cls + '>' + text + '</a>';
         }).join('');
     }
     function escapeHtml(s) {
@@ -7662,7 +7731,7 @@
     // 첫 실행 소개 3장 — 무엇을 위한 앱 / 하는 일·하지 않는 일 / 운영·문의.
     // 문구는 js/copy.js 의 INTRO (센터 감수 대상). 마지막 장에서 확인해야 시작합니다.
     function showUsageNotice() {
-        const pages = (window.JEROK_COPY && window.JEROK_COPY.INTRO) || [];
+        const pages = introPages();
         return new Promise(function (done) {
             let ov = document.getElementById('usage-notice');
             if (!ov) {
@@ -7681,12 +7750,12 @@
                     '<div class="un-step">' + (page + 1) + ' / ' + pages.length + '</div>' +
                     '<h4 id="un-title">' + escapeHtml(p.title || '') + '</h4>' +
                     (p.lines ? p.lines.map(t => '<p>' + escapeHtml(t) + '</p>').join('') : '') +
-                    (p.does ? '<div class="un-sub">✅ 하는 일</div>' + li(p.does) : '') +
-                    (p.doesNot ? '<div class="un-sub un-not">🚫 하지 않는 일</div>' + li(p.doesNot) : '') +
+                    (p.does ? '<div class="un-sub">' + escapeHtml(tr('onboarding.does', '✅ 하는 일')) + '</div>' + li(p.does) : '') +
+                    (p.doesNot ? '<div class="un-sub un-not">' + escapeHtml(tr('onboarding.doesNot', '🚫 하지 않는 일')) + '</div>' + li(p.doesNot) : '') +
                     (p.showContacts ? '<div class="un-contacts">' + contactLinksHtml() + '</div>' : '') +
                     '<div class="un-nav">' +
-                        (page > 0 ? '<button type="button" class="un-prev">이전</button>' : '') +
-                        '<button type="button" class="un-ok">' + (last ? '확인했어요' : '다음') + '</button>' +
+                        (page > 0 ? '<button type="button" class="un-prev">' + escapeHtml(tr('onboarding.prev', '이전')) + '</button>' : '') +
+                        '<button type="button" class="un-ok">' + escapeHtml(last ? tr('onboarding.ok', '확인했어요') : tr('onboarding.next', '다음')) + '</button>' +
                     '</div>';
                 applyEmergencyNumbers(card);
                 const prev = card.querySelector('.un-prev');
@@ -7702,6 +7771,7 @@
                 // (2026-12 점검). 카드에 포커스를 줘서 화면 읽기 프로그램은 처음부터 읽고, 테두리는 안 보여요.
                 setTimeout(function () { try { card.focus({ preventScroll: true }); } catch (e) {} }, 50);
             }
+            ov._repaint = paint;       // 언어 전환(KO/EN) 때 현재 장을 다시 그립니다
             paint();
             ov.classList.add('show');
         });
@@ -7769,7 +7839,7 @@
     // 초기화로 온보딩부터 다시 시작할 수 있게 해뒀습니다.
     // 버그 제보를 받을 때 어느 빌드인지 알 수 있도록 버전도 같이 띄웁니다.
     // ===================================================================
-    const APP_VERSION = "0.54.0";
+    const APP_VERSION = "0.54.1-test";
 
     function renderBuildInfo() {
         const el = document.getElementById('footer-build');
@@ -7960,5 +8030,31 @@
     window.deleteAllRecords = deleteAllRecords;
     // 예전 이름으로 부르는 곳(시연 패널 등)이 있어도 같은 동작을 하게
     const resetAllData = deleteAllRecords;
+
+    // -------------------------------------------------------------------
+    // 언어 전환(KO/EN)이 일어나면 코드가 그려 준 부분도 다시 그립니다.
+    // 정적 문구는 js/i18n.js 의 apply() 가 [data-i18n] 요소에 바로 반영합니다.
+    // -------------------------------------------------------------------
+    document.addEventListener('jerok:langchange', function () {
+        try { renderContactSlots(); } catch (e) {}
+        try {
+            const mc = document.getElementById('mood-check');
+            if (mc && mc.classList.contains('show')) renderMoodStep();
+        } catch (e) {}
+        try {
+            const active = document.querySelector('.light-bulb.active');
+            if (active) {
+                const color = active.id.replace('light-', '');
+                const lbl = signalLabels()[color];
+                const el = document.getElementById('signal-label');
+                if (el && lbl) el.innerText = lbl;
+            }
+        } catch (e) {}
+        try { applyWeatherBadge(); } catch (e) {}
+        try {
+            const un = document.getElementById('usage-notice');
+            if (un && un.classList.contains('show') && typeof un._repaint === 'function') un._repaint();
+        } catch (e) {}
+    });
 
     renderBuildInfo();
